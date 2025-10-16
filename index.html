@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D KML Polyline Offset Tool</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Custom styles for file input */
+        .file-input-button {
+            cursor: pointer;
+        }
+        .file-input-label {
+            cursor: pointer;
+        }
+        /* Spinner animation */
+        .spinner {
+            border-top-color: #3498db;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800 flex items-center justify-center min-h-screen">
+    <div class="bg-white p-8 md:p-12 rounded-2xl shadow-lg w-full max-w-2xl mx-4">
+        
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-900">3D Polyline to Polygon Offset</h1>
+            <p class="text-gray-600 mt-2">Upload a KML file with a 3D line, set a width, and generate a 3D polygon.</p>
+        </div>
+
+        <!-- Main Controls -->
+        <div class="space-y-6">
+            <!-- Step 1: File Upload -->
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Step 1: Select KML File</label>
+                <div class="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-gray-300 border-dashed rounded-md">
+                    <div class="space-y-1 text-center">
+                        <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48" aria-hidden="true">
+                            <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                        <div class="flex text-sm text-gray-600">
+                            <label for="file-upload" class="file-input-label relative bg-white rounded-md font-medium text-indigo-600 hover:text-indigo-500 focus-within:outline-none focus-within:ring-2 focus-within:ring-offset-2 focus-within:ring-indigo-500">
+                                <span>Upload a file</span>
+                                <input id="file-upload" name="file-upload" type="file" class="sr-only" accept=".kml">
+                            </label>
+                            <p class="pl-1">or drag and drop</p>
+                        </div>
+                        <p id="file-name" class="text-xs text-gray-500">KML files only</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Step 2: Width Input -->
+            <div>
+                <label for="width-input" class="block text-sm font-medium text-gray-700">Step 2: Set Target Width (meters)</label>
+                <div class="mt-1">
+                    <input type="number" id="width-input" value="10" class="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
+                </div>
+            </div>
+
+            <!-- Step 3: Generate Button -->
+            <div>
+                <button id="generate-btn" class="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:bg-indigo-300 disabled:cursor-not-allowed">
+                    Generate Polygon
+                </button>
+            </div>
+        </div>
+        
+        <!-- Status and Download Section -->
+        <div id="status-container" class="mt-8 text-center" style="display: none;">
+            <div id="spinner" class="spinner h-8 w-8 rounded-full border-4 border-gray-200 mx-auto" style="display: none;"></div>
+            <p id="status-message" class="mt-2 text-sm text-gray-600"></p>
+            <div id="download-container" class="mt-4" style="display: none;">
+                 <button id="download-btn" class="w-full sm:w-auto inline-flex items-center justify-center px-6 py-2 border border-transparent text-base font-medium rounded-md text-white bg-green-600 hover:bg-green-700">
+                    <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                    Download Polygon KML
+                </button>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        // DOM element references
+        const fileUpload = document.getElementById('file-upload');
+        const fileNameDisplay = document.getElementById('file-name');
+        const widthInput = document.getElementById('width-input');
+        const generateBtn = document.getElementById('generate-btn');
+        const statusContainer = document.getElementById('status-container');
+        const statusMessage = document.getElementById('status-message');
+        const spinner = document.getElementById('spinner');
+        const downloadContainer = document.getElementById('download-container');
+        const downloadBtn = document.getElementById('download-btn');
+        
+        let kmlFileContent = null;
+        let generatedKML = null;
+
+        // --- Event Listeners ---
+        fileUpload.addEventListener('change', handleFileSelect);
+        generateBtn.addEventListener('click', processKML);
+        downloadBtn.addEventListener('click', downloadFile);
+
+        /**
+         * Handles the file selection event.
+         */
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            if (!file.name.toLowerCase().endsWith('.kml')) {
+                updateStatus('Error: Please select a .kml file.', 'error');
+                resetState();
+                return;
+            }
+
+            fileNameDisplay.textContent = file.name;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                kmlFileContent = e.target.result;
+            };
+            reader.readAsText(file);
+        }
+
+        /**
+         * Main processing function triggered by the generate button.
+         */
+        function processKML() {
+            if (!kmlFileContent) {
+                updateStatus('Error: Please select a KML file first.', 'error');
+                return;
+            }
+            const width = parseFloat(widthInput.value);
+            if (isNaN(width) || width <= 0) {
+                updateStatus('Error: Please enter a valid positive width.', 'error');
+                return;
+            }
+
+            updateStatus('Processing...', 'loading');
+            downloadContainer.style.display = 'none';
+
+            // Use a timeout to allow the UI to update before starting heavy processing
+            setTimeout(() => {
+                try {
+                    const parser = new DOMParser();
+                    const xmlDoc = parser.parseFromString(kmlFileContent, "text/xml");
+                    
+                    // Find coordinates tag, works for LineString and MultiGeometry>LineString
+                    const coordinatesNode = xmlDoc.querySelector('coordinates');
+                    if (!coordinatesNode) {
+                        throw new Error('Could not find a <coordinates> tag in the KML file.');
+                    }
+                    
+                    const coordString = coordinatesNode.textContent.trim();
+                    const points = parseCoordinates(coordString);
+
+                    if (points.length < 2) {
+                        throw new Error('The KML line must have at least two points.');
+                    }
+
+                    const polygonPoints = createOffsetPolygon(points, width);
+                    generatedKML = generateKML(polygonPoints);
+                    
+                    updateStatus('Processing complete. Your file is ready.', 'success');
+                    downloadContainer.style.display = 'block';
+
+                } catch (error) {
+                    console.error("Processing Error:", error);
+                    updateStatus(`Error: ${error.message}`, 'error');
+                    resetState();
+                }
+            }, 50); // 50ms timeout
+        }
+
+        /**
+         * Parses the raw coordinate string from KML into an array of objects.
+         * @param {string} coordString - The string from the <coordinates> tag.
+         * @returns {Array<{lon: number, lat: number, alt: number}>}
+         */
+        function parseCoordinates(coordString) {
+            return coordString.split(/\s+/)
+                .filter(c => c.length > 0)
+                .map(c => {
+                    const parts = c.split(',');
+                    return {
+                        lon: parseFloat(parts[0]),
+                        lat: parseFloat(parts[1]),
+                        alt: parseFloat(parts[2] || 0) // Default altitude to 0 if not present
+                    };
+                });
+        }
+
+        /**
+         * Creates the offset polygon from a series of points.
+         * @param {Array<{lon: number, lat: number, alt: number}>} points - The input polyline points.
+         * @param {number} widthMeters - The desired offset width in meters.
+         * @returns {Array<{lon: number, lat: number, alt: number}>}
+         */
+        function createOffsetPolygon(points, widthMeters) {
+            const leftPoints = [];
+            const rightPoints = [];
+
+            for (let i = 0; i < points.length; i++) {
+                const p_i = points[i];
+                let perpVec;
+
+                // Handle start, middle, and end points differently
+                if (i === 0) {
+                    // Start point: perpendicular to the first segment
+                    const p_next = points[i + 1];
+                    const segmentVec = { x: p_next.lon - p_i.lon, y: p_next.lat - p_i.lat };
+                    perpVec = { x: -segmentVec.y, y: segmentVec.x };
+                } else if (i === points.length - 1) {
+                    // End point: perpendicular to the last segment
+                    const p_prev = points[i - 1];
+                    const segmentVec = { x: p_i.lon - p_prev.lon, y: p_i.lat - p_prev.lat };
+                    perpVec = { x: -segmentVec.y, y: segmentVec.x };
+                } else {
+                    // Middle point: use the angle bisector for a mitered join
+                    const p_prev = points[i - 1];
+                    const p_next = points[i + 1];
+                    
+                    const vec1 = { x: p_i.lon - p_prev.lon, y: p_i.lat - p_prev.lat };
+                    const vec2 = { x: p_next.lon - p_i.lon, y: p_next.lat - p_i.lat };
+                    
+                    const norm1 = Math.sqrt(vec1.x * vec1.x + vec1.y * vec1.y);
+                    const norm2 = Math.sqrt(vec2.x * vec2.x + vec2.y * vec2.y);
+
+                    const unitVec1 = { x: vec1.x / norm1, y: vec1.y / norm1 };
+                    const unitVec2 = { x: vec2.x / norm2, y: vec2.y / norm2 };
+
+                    const bisector = { x: unitVec1.x + unitVec2.x, y: unitVec1.y + unitVec2.y };
+                    perpVec = { x: -bisector.y, y: bisector.x };
+                }
+
+                // Normalize the perpendicular vector
+                const normPerp = Math.sqrt(perpVec.x * perpVec.x + perpVec.y * perpVec.y);
+                if (normPerp < 1e-9) continue; // Avoid division by zero for collinear points
+                const unitPerp = { x: perpVec.x / normPerp, y: perpVec.y / normPerp };
+
+                // Convert width in meters to degrees at the current latitude
+                // This is an approximation but works well for local scales.
+                const latRad = p_i.lat * (Math.PI / 180);
+                const metersPerDegreeLat = 111132.954 - 559.822 * Math.cos(2 * latRad) + 1.175 * Math.cos(4 * latRad);
+                const metersPerDegreeLon = 111320 * Math.cos(latRad);
+
+                const widthInLat = widthMeters / metersPerDegreeLat;
+                const widthInLon = widthMeters / metersPerDegreeLon;
+
+                // Adjust width for mitered corners to prevent them from becoming too pointy
+                let miterLength = 1.0;
+                if (i > 0 && i < points.length - 1) {
+                    const p_prev = points[i - 1];
+                    const p_next = points[i + 1];
+                    const vec1 = { x: p_prev.lon - p_i.lon, y: p_prev.lat - p_i.lat };
+                    const vec2 = { x: p_next.lon - p_i.lon, y: p_next.lat - p_i.lat };
+                    const dot = vec1.x * vec2.x + vec1.y * vec2.y;
+                    const mag1 = Math.sqrt(vec1.x * vec1.x + vec1.y * vec1.y);
+                    const mag2 = Math.sqrt(vec2.x * vec2.x + vec2.y * vec2.y);
+                    const cosTheta = dot / (mag1 * mag2);
+                    const theta = Math.acos(Math.max(-1, Math.min(1, cosTheta))); // Clamp for safety
+                    
+                    if (Math.sin(theta/2) > 0.1) { // Avoid division by zero for straight lines
+                        miterLength = 1 / Math.sin(theta / 2);
+                    }
+                }
+                
+                // Cap the miter length to prevent extreme spikes on sharp angles
+                miterLength = Math.min(miterLength, 5.0);
+
+                const offsetLon = unitPerp.x * widthInLon * miterLength * 0.5;
+                const offsetLat = unitPerp.y * widthInLat * miterLength * 0.5;
+                
+                leftPoints.push({ lon: p_i.lon + offsetLon, lat: p_i.lat + offsetLat, alt: p_i.alt });
+                rightPoints.push({ lon: p_i.lon - offsetLon, lat: p_i.lat - offsetLat, alt: p_i.alt });
+            }
+
+            // Combine points to form a closed polygon: left side, then right side reversed
+            const polygon = [...leftPoints, ...rightPoints.reverse()];
+            // Close the loop by adding the first point at the end
+            polygon.push(polygon[0]); 
+            return polygon;
+        }
+
+        /**
+         * Generates the final KML string for the polygon.
+         * @param {Array<{lon: number, lat: number, alt: number}>} points - The polygon's vertices.
+         * @returns {string} - A complete KML file as a string.
+         */
+        function generateKML(points) {
+            const coordinatesString = points.map(p => `${p.lon},${p.lat},${p.alt}`).join('\n');
+            return `<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2">
+  <Document>
+    <Placemark>
+      <name>Offset Polygon</name>
+      <Style>
+        <LineStyle>
+          <color>ff0000ff</color>
+          <width>2</width>
+        </LineStyle>
+        <PolyStyle>
+          <color>8000aaff</color>
+          <fill>1</fill>
+          <outline>1</outline>
+        </PolyStyle>
+      </Style>
+      <Polygon>
+        <extrude>0</extrude>
+        <altitudeMode>absolute</altitudeMode>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>
+              ${coordinatesString}
+            </coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>
+    </Placemark>
+  </Document>
+</kml>`;
+        }
+        
+        /**
+         * Triggers the browser to download the generated KML file.
+         */
+        function downloadFile() {
+            if (!generatedKML) return;
+            const blob = new Blob([generatedKML], { type: 'application/vnd.google-earth.kml+xml' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'offset_polygon.kml';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        /**
+         * Updates the status message and UI elements.
+         * @param {string} message - The message to display.
+         * @param {'loading'|'success'|'error'} type - The type of message.
+         */
+        function updateStatus(message, type) {
+            statusContainer.style.display = 'block';
+            statusMessage.textContent = message;
+            
+            spinner.style.display = (type === 'loading') ? 'block' : 'none';
+            
+            statusMessage.classList.remove('text-red-600', 'text-green-600', 'text-gray-600');
+            if (type === 'error') {
+                statusMessage.classList.add('text-red-600');
+            } else if (type === 'success') {
+                statusMessage.classList.add('text-green-600');
+            } else {
+                 statusMessage.classList.add('text-gray-600');
+            }
+        }
+        
+        /**
+         * Resets the state of file-related variables.
+         */
+        function resetState() {
+             kmlFileContent = null;
+             generatedKML = null;
+             fileUpload.value = ''; // Reset file input
+        }
+
+    </script>
+</body>
+</html>
